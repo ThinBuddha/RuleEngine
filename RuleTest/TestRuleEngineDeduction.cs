@@ -66,8 +66,6 @@ namespace RuleTest
                 .AppendLine("")
                 .AppendLine("RuleContainer \"Determine.how.to.travel\" says:")
                 .AppendLine("\t1 rules were applied")
-                .AppendLine("\tStop condition validated: False")
-                .AppendLine("")
                 .AppendLine("\tRule \"walking.4\" says:")
                 .AppendLine("\t\tTravel.by.walking")
                 .AppendLine("\tBecause:")
@@ -76,7 +74,7 @@ namespace RuleTest
                 .AppendLine("\t\tPerson.has.umbrella")
                 .AppendLine("\t\tStamina.of.person = \"great\"")
                 .AppendLine("")
-                .AppendLine("Request to halt process was False");
+                .AppendLine("");
 
             Assert.True(evalResult.ToString() == result.ToString(), "Evaluated result description was not as expected");
         }

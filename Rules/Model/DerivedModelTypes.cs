@@ -50,7 +50,6 @@ namespace Rules.Model
                             ? new Domain { Kind = "Boolean" } : model.Expression(conclusion.RightExpr));
                     }
                 }
-                if (container.StopConditionExpr != null) model.Compare(container.StopConditionExpr);
             }
             return model;
         }

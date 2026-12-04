@@ -88,13 +88,13 @@ The API's [ParseContainers path](../Rules.WebApi/RuleRuntimeService.cs) performs
 
 The mode is chosen **per call** through `TTask.Evaluate(context, evaluationType, query)`. Both task and container evaluation require an explicit mode argument. [Task.cs](../Rules/Tasks/Task.cs) coordinates containers; [RuleContainer.cs](../Rules/Rules/RuleContainer.cs) selects an engine for one container. The modes have materially different ordering and result semantics:
 
-| Mode | What actually happens | Ordering and stopping |
+| Mode | What actually happens | Execution order |
 | --- | --- | --- |
-| Fire once | Each rule is visited once, with current facts; a matching rule asserts its conclusions. | The engine sorts the container's rules by ascending priority. A fired rule's programmatic `Stop` can end that container. |
+| Fire once | Each rule is visited once, with current facts; a matching rule asserts its conclusions. | The engine sorts the container's rules by ascending priority. |
 | Iteration | Revisit rules that have not fired until a full pass fires none. Fired rules are skipped for the rest of this call. | Traverses stored container order, without the fire-once priority sort. A fact change never reactivates an already fired rule in the same call. |
 | Deduction | Evaluate one query and derive an unknown identifier by trying rules whose conclusions assign it; evaluate their conditions recursively. | Candidate rules are tried in rule order until one proves the value. With multiple containers, `TTask` borrows their rules into one temporary container and remembers each rule's origin. |
 
-For forward modes, containers run in stored order on the same `ValueBag`; a validated container stop condition can skip later containers, but only after that container fired a rule. Deduction uses a single combined query rather than querying every container. Rule `Stop`, weights, container stop conditions, and descriptions exist in the object model, but the [active syntax](rule-language.md#features-present-in-the-object-model-but-not-in-active-syntax) does not reliably configure them; do not put them in a rule file expecting them to work. These statements are observed in [RuleEngine.cs](../Rules/Rules/RuleEngine.cs) and [Task.cs](../Rules/Tasks/Task.cs), and the syntax gap is documented in the language reference.
+In both forward modes, all containers run in stored order on the same `ValueBag`. Deduction evaluates a single query over the combined rules. See [RuleEngine.cs](../Rules/Rules/RuleEngine.cs) and [Task.cs](../Rules/Tasks/Task.cs) for the execution paths, and the [language reference](rule-language.md#features-present-in-the-object-model-but-not-in-active-syntax) for limits on configuring weights and descriptions in rule files.
 
 ### Forward execution example
 
@@ -112,7 +112,7 @@ sequenceDiagram
             Bag-->>Engine: Values or host answer
             Engine->>Bag: Assert conclusions if matched
         end
-        Engine-->>Task: Fired-rule trace and stop state
+        Engine-->>Task: Fired-rule trace
     end
     Task-->>Host: Context plus evaluations and trace
 ```

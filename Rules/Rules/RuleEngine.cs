@@ -21,7 +21,7 @@ namespace Rules.Rules
         private readonly RuleContainer _ruleContainer;
         private readonly IReadOnlyDictionary<Rule, string> _ruleOrigins;
         private EvaluationType _activeEvaluationType;
-        private readonly RuleEvaluateResult _evalResult = new() { StopConditionValidated = false };
+        private readonly RuleEvaluateResult _evalResult = new();
         private TCompareExpression _query;
 
         public RuleEngine(RuleContainer ruleContainer, IReadOnlyDictionary<Rule, string> ruleOrigins = null)
@@ -34,11 +34,7 @@ namespace Rules.Rules
             _ruleOrigins != null && _ruleOrigins.TryGetValue(rule, out var name) ? name : _ruleContainer.Name;
 
         /// <remarks>
-        /// Minimal 1 and maximal all rules are evaluated once, from "top" to "bottom".
-        /// Rules can be ordered implicitly (literally from top to bottom) or via their priorities.
-        /// Inbetween breaks can be set in two ways (FUTURE use):
-        ///  - "tactical measure": stop and leave current container (by rule.Stop, only if the rule fired)
-        ///  - "strategical measure": request to stop and leave the whole process (by container.StopRequested)
+        /// Each rule is evaluated once in ascending priority order.
         /// </remarks>
         public RuleEvaluateResult EvaluateOnce(ValueBag context)
         {
@@ -52,11 +48,7 @@ namespace Rules.Rules
                 {
                     if (rule.Evaluate(context))
                     {
-                        RuleTrace ruleTrace = _evalResult.AddOrGetRule(rule);
-                        if (rule.Stop)
-                        {
-                            break;
-                        }
+                        _evalResult.AddOrGetRule(rule);
                     }
                 }
                 catch (TExprException ee)
@@ -69,8 +61,6 @@ namespace Rules.Rules
                 }
             }
 
-            _evalResult.StopConditionValidated = _evalResult.RuleGotFired && (_ruleContainer.StopConditionExpr?.Evaluate(context) == true);
-
             return _evalResult;
         }
 
@@ -80,8 +70,6 @@ namespace Rules.Rules
         /// skipped entirely, including their conditions and conclusions.
         /// Iteration ends after a full pass in which no new rule fires.
         /// Rules are visited in container order; conflicting conclusions can still depend on that order.
-        /// Inbetween break can be set in one way:
-        ///  - "strategical measure": request to stop and leave the whole process (by container.StopRequested)
         /// </remarks>
         public RuleEvaluateResult EvaluateByIteration(ValueBag context)
         {
@@ -114,8 +102,6 @@ namespace Rules.Rules
                     }
                 }
             }
-
-            _evalResult.StopConditionValidated = _evalResult.RuleGotFired && (_ruleContainer.StopConditionExpr?.Evaluate(context) == true);
 
             return _evalResult;
         }

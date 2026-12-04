@@ -16,13 +16,6 @@ namespace Rules.Rules
         public string Name { get; set; }
         public string Description { get; set; }
 
-        /// <summary>
-        /// To be executed after succesfull evaluation, to see if the overall evaluation process should stop
-        /// (thus not moving on to adjacent RuleContainers).
-        /// If so then the property StopRequested will be true.
-        /// </summary>
-        public TCompareExpression StopConditionExpr { get; set; } // TODO: pass on to engine.eval()
-
         public RuleEvaluateResult Evaluate(ValueBag context, EvaluationType evaluationType, TCompareExpression query = null)
         {
             return evaluationType switch

@@ -15,7 +15,6 @@ namespace Rules.Rules
         public string Name { get; private set; }
         public int Priority { get; set; } = 1;
         public Percentage Weight { get; set; } = Percentage.Max; // certainty or weight, however you look at it
-        public bool Stop { get; set; } = false;
         public List<TCompareExpression> Conditions { get; } = [];
         public List<TAssignExpression> Conclusions { get; } = [];
 
@@ -170,7 +169,6 @@ namespace Rules.Rules
     {
         public DeductionProof Proof { get; internal set; }
         public readonly List<RuleTrace> RuleTrace = [];
-        public bool StopConditionValidated { get; set; }
         /// <summary>
         /// If <see cref="RuleGotFired"/> it true then at least one rule in the <see cref="RuleContainer"/> got fired.
         /// </summary>
@@ -185,9 +183,6 @@ namespace Rules.Rules
         public override string ToString()
         {
             StringBuilder builder = new();
-            builder.Append($"\tStop condition validated: {StopConditionValidated}");
-            builder.Append(Environment.NewLine);
-            builder.Append(Environment.NewLine);
             foreach (RuleTrace ruleTrace in RuleTrace)
             {
                 builder.Append($"{ruleTrace}");

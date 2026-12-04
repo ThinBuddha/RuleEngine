@@ -71,11 +71,11 @@ Its main concepts are:
 | `TExpression`, `TTerm`, `TFactor` | Represent and evaluate arithmetic expressions with normal precedence. |
 | `TCompareExpression` | Compares two expressions or evaluates one Boolean expression. |
 | `TAssignExpression` | Writes a calculated or Boolean fact into a `ValueBag`. |
-| `Rule` | Holds conditions, conclusions, priority, weight, and a stop flag. |
+| `Rule` | Holds conditions, conclusions, priority, and weight. |
 | `RuleContainer` | Groups rules for evaluation. |
 | `RuleEngine` | Evaluates one container using fire-once, iteration, or deduction. |
 | `TTask` | Evaluates forward containers sequentially; runs one combined deduction query across their rules. |
-| `RuleEvaluateResult` | Reports fired rules, deduction status, and stop status. |
+| `RuleEvaluateResult` | Reports fired rules and deduction status. |
 
 The `T` prefix distinguishes this expression model from LINQ expression types and, for `TTask`, from `System.Threading.Tasks.Task`.
 
@@ -151,7 +151,7 @@ For fire-once and iteration, an unknown value is requested from the application.
 
 #### Fire once
 
-Rules are sorted by ascending priority and visited once. A rule fires when every condition evaluates to true, after which all its conclusions are asserted into the context. A rule's `Stop` flag can stop the current container.
+Rules are sorted by ascending priority and visited once. A rule fires when every condition evaluates to true, after which all its conclusions are asserted into the context.
 
 This mode is order-sensitive: an earlier rule can create a fact consumed by a later rule.
 
@@ -191,13 +191,15 @@ The command shell prints deduction proofs after evaluation and on the `how` comm
 
 ### Multiple containers
 
-`TTask.Evaluate(context, evaluationType, query)` selects the mode for that run. The Web API passes `EvaluateRequest.Mode` as this argument. `RuleContainer.Evaluate(context, evaluationType, query)` supports the same per-call choice for one container. Both methods require an explicit evaluation mode for every call. For Fire once and Iteration, `TTask` evaluates containers in their stored order using a shared context. A validated container stop condition can prevent later containers from running. For Deduction, a single query is evaluated against a temporary combined rule set instead of querying each container in turn. Stop conditions are not part of the deduction path. In the current parser, evaluation types and container stop conditions are configured by the host rather than by rule-file syntax.
+`TTask.Evaluate(context, evaluationType, query)` selects the mode for that run. The Web API passes `EvaluateRequest.Mode` as this argument. `RuleContainer.Evaluate(context, evaluationType, query)` supports the same per-call choice for one container. Both methods require an explicit evaluation mode for every call. For Fire once and Iteration, `TTask` evaluates all containers in their stored order using a shared context. For Deduction with multiple containers, `TTask` evaluates a single query against a temporary combined rule set.
 
 ### Current execution and future strategy/task levels
 
 The [strategic and task-level vision](Strategic%20and%20task%20level.txt) describes a future hierarchy: Strategy → Tasks → RuleContainers → Rules. The current system has no strategy layer or list of separate problem-solving tasks. Despite its name, `TTask` currently coordinates the containers for one evaluation; its presence does not implement that planned hierarchy.
 
 In the vision, an optional strategy layer could create tasks dynamically, insert them at chosen positions in a task list, assign one or more containers to each task, and reorder tasks and containers to change the execution path. These are future capabilities.
+
+Decisions about whether to continue an overall process belong to a future layer above rule evaluation. That layer is still undefined.
 
 Current container order comes from the parsed file or the host's supplied collection. Rule order follows the evaluation mode described above, including priority sorting for Fire once. The existing term “evaluation strategy” means Fire once, Iteration, or Deduction; it does not refer to the future strategy layer.
 
@@ -223,7 +225,7 @@ All projects referenced by `Rules.sln` are included in this repository. The pars
 
 - Conditions support conjunction (`and`) only; there is no `or` operator.
 - The rule language does not declare an evaluation strategy. The command shell or embedding application sets it.
-- The model has `Stop`, weight, description, and container stop concepts, but the active parser does not fully populate all of them.
+- The active syntax has limited support for rule weights and descriptions.
 - `ValueBag`, engines, and rule collections are not thread-safe and must not be shared between concurrent evaluations. The web API creates separate instances for each evaluation.
 - Identifier lookup in `ValueBag` is case-sensitive even though keyword tokenization is case-insensitive.
 - Rule float literals use a dot as the decimal separator and are parsed with invariant culture; numeric `ToString()` output still follows the process culture.

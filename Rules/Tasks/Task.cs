@@ -13,8 +13,6 @@ namespace Rules.Tasks
     /// </summary>
     /// <remarks>
     /// Choose the evaluation type for each evaluation call.
-    /// As a "strategical measure", a <see cref="RuleContainer"/> can request to stop the rest of the process. 
-    /// If the request is honored, the remaining <see cref="RuleContainer"/>s are skipped.
     /// To prevent confusion with the Threading.Task class, this class is prefixed with a 'T'.
     /// </remarks>
     public class TTask
@@ -37,14 +35,6 @@ namespace Rules.Tasks
                 if (rulesResult.RuleGotFired)
                 {
                     taskResults.AddTask(container, rulesResult);
-
-                    if (rulesResult.StopConditionValidated)
-                    {
-                        // We haven't got any logic to weigh the consequences on our level of perception,
-                        // so we simply agree, for now...
-                        // A FUTURE improvement may be to (also) delegate this request to a Strategy layer
-                        break;
-                    }
                 }
             }
             if (query != null && rulesResult != null)
@@ -121,7 +111,6 @@ namespace Rules.Tasks
                   .Append($"\t{RuleResult.RuleTrace.Count} rules were applied")
                   .Append(Environment.NewLine)
                   .Append($"{RuleResult}")
-                  .Append($"Request to halt process was {RuleResult.StopConditionValidated}")
                   .ToString();
             }
         }
@@ -131,7 +120,6 @@ namespace Rules.Tasks
             public readonly List<TaskTrace> TaskTrace = new();
             // Includes evaluated containers with no fired rules, unlike the legacy trace.
             public readonly List<TaskTrace> Evaluations = new();
-            public bool StopConditionValidated { get; set; }
             /// <summary>
             /// True if a query got proven to be true, false if a query got proven to be false and null if it remains
             /// inconclusive due to missing data and/or missing rules.

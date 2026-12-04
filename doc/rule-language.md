@@ -225,9 +225,7 @@ The engine looks for a rule concluding `Travel.By.Train`. To evaluate that rule,
 The runtime model contains concepts that rule files cannot currently configure reliably:
 
 - rule weights;
-- rule stop flags;
-- container stop conditions;
 - container evaluation strategies;
 - rule descriptions (a parser branch exists, but description tokens are not currently consumed and retained correctly).
 
-Configure evaluation strategies in the embedding application or choose one when loading a file in `CommandShell`. Treat examples mentioning `Stop` as design material rather than supported syntax.
+Configure evaluation strategies in the embedding application or choose one when loading a file in `CommandShell`.

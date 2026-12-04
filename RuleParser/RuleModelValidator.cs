@@ -25,8 +25,6 @@ namespace Rules.Parser
             Warnings = Array.Empty<string>();
             foreach (var container in containers.Containers)
             {
-                _location = $"Container '{container.Name}' stop condition";
-                if (container.StopConditionExpr != null) Compare(container.StopConditionExpr);
                 foreach (var rule in container.Rules)
                 {
                     _location = $"Rule '{rule.Name}'";
