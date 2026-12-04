@@ -61,8 +61,10 @@ function interactiveRequest(operation, body, getUserInput) {
       try {
         const message = JSON.parse(data)
         if (message.type === 'unknownValue') {
-          const value = await getUserInput(message.name, message.choices || [], promptLifetime.signal, message.why, message.inputType)
-          if (!settled) socket.send(JSON.stringify({ type: 'answer', value: value ?? null }))
+          const answer = await getUserInput(message.name, message.choices || [], promptLifetime.signal, message.why, message.inputType)
+          const value = answer && typeof answer === 'object' ? answer.value : answer
+          const certainty = answer && typeof answer === 'object' ? answer.certainty : undefined
+          if (!settled) socket.send(JSON.stringify({ type: 'answer', value: value ?? null, certainty }))
         } else if (message.type === 'result') {
           finish(null, message.result)
         } else if (message.type === 'error') {
@@ -82,16 +84,17 @@ function interactiveRequest(operation, body, getUserInput) {
   })
 }
 
-export async function evaluate({ source, mode, context, query, modelSource, modelFileName }, getUserInput) {
-  const body = { source, mode, query, context, modelSource, modelFileName }
+export async function evaluate({ source, mode, context, contextCertainties, query, modelSource, modelFileName }, getUserInput) {
+  const body = { source, mode, query, context, contextCertainties, modelSource, modelFileName }
   const response = getUserInput
     ? await interactiveRequest('evaluate', body, getUserInput)
     : await request('/rules/evaluate', body)
-  return { trace: response.trace, rounds: response.rounds, queryResult: response.queryResult, context: response.context, proofs: response.proofs || [] }
+  return { trace: response.trace, rounds: response.rounds, queryResult: response.queryResult, context: response.context,
+    contextCertainties: response.contextCertainties, proofs: response.proofs || [] }
 }
 
-export async function calculate(expression, context, getUserInput, source, modelSource, modelFileName) {
-  const body = { expression, context, source, modelSource, modelFileName }
+export async function calculate(expression, context, getUserInput, source, modelSource, modelFileName, contextCertainties) {
+  const body = { expression, context, contextCertainties, source, modelSource, modelFileName }
   const response = getUserInput
     ? await interactiveRequest('calculate', body, getUserInput)
     : await request('/rules/calculate', body)

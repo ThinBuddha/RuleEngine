@@ -15,7 +15,17 @@ namespace Rules.Rules
     {
         public string Name { get; private set; }
         public int Priority { get; set; } = 1;
-        public Percentage Weight { get; set; } = Percentage.Max; // certainty or weight, however you look at it
+        private Percentage _weight = Percentage.Max;
+        public Percentage Weight
+        {
+            get => _weight;
+            set
+            {
+                if (value?.Value is not (> 0 and <= 1))
+                    throw new ArgumentOutOfRangeException(nameof(value), "Rule certainty must be greater than 0 and at most 1.");
+                _weight = value;
+            }
+        }
         public List<TCompareExpression> Conditions { get; } = [];
         public List<TAssignExpression> Conclusions { get; } = [];
 
@@ -36,28 +46,47 @@ namespace Rules.Rules
             return 0;
         }
 
-        public bool Evaluate(ValueBag context)
+        public bool Evaluate(ValueBag context) => Evaluate(context, out _);
+
+        internal bool Evaluate(ValueBag context, out IReadOnlyList<ConclusionEvidence> conclusions)
         {
-            foreach (TCompareExpression condition in Conditions)
-            {
-                if (!condition.Evaluate(context))
-                {
-                    return false;
-                }             
-            }
-            AssertConclusions(context);
-            return true;
+            var matched = TryMatch(context, out var certainty);
+            conclusions = matched ? AssertConclusions(context, certainty) : [];
+            return matched;
         }
 
-        public void AssertConclusions(ValueBag context)
+        internal bool TryMatch(ValueBag context, out double certainty)
         {
-            if (Conclusions != null)
+            certainty = 1;
+            var matched = true;
+            foreach (TCompareExpression condition in Conditions)
             {
-                foreach (TAssignExpression conclusion in Conclusions)
+                using var proof = context.ProofRecorder?.Begin(ProofNodeKind.Condition, condition.ToString());
+                if (!matched)
                 {
-                    conclusion.Evaluate(context);
+                    proof?.State(ProofState.Skipped);
+                    continue;
                 }
+
+                using var evidence = context.TrackEvidence();
+                matched = condition.Evaluate(context);
+                certainty = Math.Min(certainty, evidence.Certainty);
+                proof?.Complete(matched, evidence.Certainty);
+                if (!matched && proof == null) break;
             }
+            return matched;
+        }
+
+        public void AssertConclusions(ValueBag context) => AssertConclusions(context, 1);
+
+        internal IReadOnlyList<ConclusionEvidence> AssertConclusions(ValueBag context, double certainty)
+        {
+            var evidence = new List<ConclusionEvidence>(Conclusions.Count);
+            foreach (TAssignExpression conclusion in Conclusions)
+            {
+                evidence.Add(conclusion.Evaluate(context, certainty, Weight.Value));
+            }
+            return evidence;
         }
 
         public void AddCondition(TCompareExpression compareExpr)
@@ -86,7 +115,7 @@ namespace Rules.Rules
             result.Append(Environment.NewLine);
             result.Append($"Priority\t{Priority}");
             result.Append(Environment.NewLine);
-            result.Append(CultureInfo.InvariantCulture, $"Weight\t\t{Weight?.Value * 100}");
+            result.Append(CultureInfo.InvariantCulture, $"Weight\t\t{Weight.Value * 100}");
             result.Append(Environment.NewLine);
 
             result.Append("If\t\t");
@@ -132,10 +161,16 @@ namespace Rules.Rules
     /// <summary>
     /// Depending on the type of rule(s) and evaluation method, can be a list of rules or a rule-tree
     /// </summary>
+    public sealed record ConclusionEvidence(string Name, object Value, double Certainty);
+
     public class RuleTrace
     {
         public readonly Rule Rule;
         public readonly string ContainerName;
+        private readonly List<ConclusionEvidence> _evidence = [];
+        public IReadOnlyList<ConclusionEvidence> Evidence => _evidence;
+
+        internal void Record(IEnumerable<ConclusionEvidence> evidence) => _evidence.AddRange(evidence);
 
         public RuleTrace(Rule rule, string containerName = null)
         {

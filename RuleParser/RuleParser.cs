@@ -226,9 +226,9 @@ namespace Rules.Parser
             _tokenizer.GetNextToken();
             if (!LookAheadHasAnyOf(Token.Integer | Token.Float, out var literal) ||
                 !double.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out var percentage) ||
-                percentage is not (>= 0 and <= 100))
+                percentage > 100 || percentage / 100 is not (> 0))
             {
-                AddSyntaxError("a rule weight from 0 to 100", literal);
+                AddSyntaxError("a rule weight greater than 0 and at most 100", literal);
                 return;
             }
 

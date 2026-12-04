@@ -62,8 +62,8 @@ function formatRule(source, start, end, tokens, newline) {
   const thenToken = inside.find(token => token.text === 'then' && token.start > (ifToken?.start ?? end))
   if (!ifToken || !thenToken) return source.slice(start, end).trim()
 
-  const metadata = inside.filter(token => token.start < ifToken.start &&
-    (token.text === 'priority' || token.text === 'description'))
+  const metadata = inside.slice(2).filter(token => token.start < ifToken.start &&
+    ['priority', 'description', 'weight', 'certainty'].includes(token.text))
   const fields = [start, ...metadata.map(token => token.start), ifToken.start]
   const lines = fields.slice(0, -1).map((position, index) =>
     `\t${compact(source.slice(position, fields[index + 1]))}`)

@@ -39,7 +39,11 @@ Container and rule names are identifiers. Dots can be used to qualify names, for
 
 `Priority` is optional and defaults to `1`. Lower numeric priorities run first in fire-once mode.
 
-`Weight` and `Certainty` are interchangeable. Specify either keyword once, after `Priority` if present and before `If`. The value is a number from `0` to `100` without a percent sign. Decimal values such as `87.5` are allowed. The default is `100`. The parser stores the value on `Rule.Weight` as a probability from `0` to `1`. The engine currently records this metadata without using it to decide which rules fire.
+`Weight` and `Certainty` are interchangeable. Specify either keyword once, after `Priority` if present and before `If`. Write a number greater than `0` and at most `100`, such as `87.5`. The default is `100`. The parser divides the number by 100 to get the rule's certainty.
+
+When a rule fires, each conclusion gets the rule certainty multiplied by the lowest certainty of the facts used in its conditions and in that conclusion's assignment expression. Literals, supplied facts, and user answers default to certainty `1`. For example, an `80` rule using a `0.9` fact produces a conclusion with certainty `0.72`. A `75` rule that uses that conclusion as its sole evidence produces `0.54`.
+
+The engine retains the evidence for each assertion and keeps the highest certainty when rules assert the same fact value. Forward chaining scores each conclusion when its rule fires. Deduction keeps the first established value and checks subsequent rules for corroboration using facts already available at that point.
 
 ## Identifiers and literals
 

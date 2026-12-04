@@ -12,7 +12,9 @@ public sealed record ProofSnapshot(string Container, ProofNodeSnapshot Root, int
 public sealed record ProofNodeSnapshot(int Id, string Kind, string Text, string State,
     object? Value, string? Source, int? EvidenceId, IReadOnlyList<ProofNodeSnapshot> Children)
 {
+    public double? Certainty { get; init; }
+
     internal static ProofNodeSnapshot From(ProofNode node) => new(node.Id, node.Kind.ToString(),
         node.Text, node.State.ToString(), node.Value, node.Source?.ToString(), node.EvidenceId,
-        Array.AsReadOnly(node.Children.Select(From).ToArray()));
+        Array.AsReadOnly(node.Children.Select(From).ToArray())) { Certainty = node.Certainty };
 }

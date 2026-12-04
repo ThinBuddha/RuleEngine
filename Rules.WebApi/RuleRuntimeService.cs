@@ -33,7 +33,7 @@ public sealed class RuleRuntimeService
     public EvaluateResponse Evaluate(EvaluateRequest request, Func<UnknownValueRequest, JsonElement?>? getUserInput = null)
     {
         var containers = ParseContainers(request.Source, out _, out var derivedModelTypes, out var explicitModel, request.ModelSource, request.ModelFileName);
-        var context = CreateContext(request.Context);
+        var context = CreateContext(request.Context, request.ContextCertainties);
         var missingFacts = new HashSet<string>(StringComparer.Ordinal);
         var evaluationType = ParseEvaluationType(request.Mode);
         TCompareExpression? query = null;
@@ -87,7 +87,7 @@ public sealed class RuleRuntimeService
 
     public CalculateResponse Calculate(CalculateRequest request, Func<UnknownValueRequest, JsonElement?>? getUserInput = null)
     {
-        var context = CreateContext(request.Context);
+        var context = CreateContext(request.Context, request.ContextCertainties);
         var missingFacts = new HashSet<string>(StringComparer.Ordinal);
 
         DerivedModelTypes? derivedModelTypes = new();
@@ -103,7 +103,8 @@ public sealed class RuleRuntimeService
                 throw new RuleSyntaxException(parser.SyntaxErrors);
             }
 
-            return new CalculateResponse(ToJsonValue(expression.Evaluate(context)), ToContext(context));
+            return new CalculateResponse(ToJsonValue(expression.Evaluate(context)), ToContext(context))
+            { ContextCertainties = ToContextCertainties(context) };
         }
         catch (TExprException exception)
         {
@@ -170,7 +171,7 @@ public sealed class RuleRuntimeService
         return builder.RuleContainers;
     }
 
-    private static ValueBag CreateContext(Dictionary<string, JsonElement>? input)
+    private static ValueBag CreateContext(Dictionary<string, JsonElement>? input, Dictionary<string, double>? certainties)
     {
         var context = new ValueBag();
         if (input is null)
@@ -180,7 +181,10 @@ public sealed class RuleRuntimeService
 
         foreach (var item in input)
         {
-            context.AddOrUpdateValue(item.Key, FromJsonValue(item.Value));
+            var value = FromJsonValue(item.Value);
+            if (certainties != null && certainties.TryGetValue(item.Key, out var certainty))
+                value = ApplyCertainty(item.Key, value, certainty);
+            context.AddOrUpdateValue(item.Key, value);
         }
 
         return context;
@@ -203,12 +207,20 @@ public sealed class RuleRuntimeService
             var choices = inputType?.Values ?? derivedModelTypes?.GetStringValues(subject.Name) ?? [];
             var answer = getUserInput?.Invoke(new UnknownValueRequest(subject.Name, choices,
                 ProofSnapshot.From(context.GetDeductionProof()), inputType));
+            var certainty = 1.0;
+            if (answer is { ValueKind: JsonValueKind.Object } envelope && envelope.TryGetProperty("value", out var payload) &&
+                envelope.TryGetProperty("certainty", out var score))
+            {
+                if (score.ValueKind != JsonValueKind.Number || !score.TryGetDouble(out certainty))
+                    throw new RuleRuntimeException($"Certainty for '{subject.Name}' must be a number", new[] { subject.Name });
+                answer = payload;
+            }
             if (answer is JsonElement input && input.ValueKind != JsonValueKind.Null &&
                 !(input.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(input.GetString()) &&
                   !(inputType?.Kind == "string" && inputType.Values.Contains(input.GetString()!, StringComparer.Ordinal))))
             {
                 if (inputType != null) ValidateInput(subject.Name, input, inputType);
-                return FromJsonValue(input);
+                return ApplyCertainty(subject.Name, FromJsonValue(input), certainty);
             }
 
             missingFacts.Add(subject.Name);
@@ -258,9 +270,10 @@ public sealed class RuleRuntimeService
                 trace.Rule.Name,
                 trace.ContainerName ?? task.ContainerName,
                 trace.Rule.Conditions.Select(condition => condition.ToString()).ToList(),
-                trace.Rule.Conclusions.Select(conclusion => conclusion.ToString()).ToList()))).ToList(),
+                trace.Rule.Conclusions.Select(conclusion => conclusion.ToString()).ToList())
+                { Evidence = trace.Evidence })).ToList(),
             result.TaskTrace.Count,
-            ToContext(context), ToProofs(result));
+            ToContext(context), ToProofs(result)) { ContextCertainties = ToContextCertainties(context) };
 
     private static IReadOnlyList<ProofSnapshot> ToProofs(TTask.TaskEvaluateResults result) =>
         result.Evaluations.Where(item => item.RuleResult.Proof is not null)
@@ -269,6 +282,16 @@ public sealed class RuleRuntimeService
     private static Dictionary<string, object?> ToContext(ValueBag context)
     {
         return context.Values.ToDictionary(item => item.Key, item => (object?)ToJsonValue(item.Value), StringComparer.Ordinal);
+    }
+
+    private static Dictionary<string, double> ToContextCertainties(ValueBag context) =>
+        context.Values.ToDictionary(item => item.Key, item => item.Value.Certainty, StringComparer.Ordinal);
+
+    private static TConstantValue ApplyCertainty(string name, TConstantValue value, double certainty)
+    {
+        if (certainty is not (> 0 and <= 1))
+            throw new RuleRuntimeException($"Certainty for '{name}' must be greater than 0 and at most 1", new[] { name });
+        return certainty == 1 ? value : value.WithCertainty(certainty);
     }
 
     private static TConstantValue FromJsonValue(JsonElement value) => value.ValueKind switch
@@ -302,9 +325,18 @@ public sealed record ParseResponse(
 public sealed record ContainerSummary(string Name, List<RuleSummary> Rules);
 public sealed record RuleSummary(string Name, int Priority);
 public sealed record EvaluateResponse(bool? QueryResult, List<TraceEntry> Trace, int Rounds,
-    Dictionary<string, object?> Context, IReadOnlyList<ProofSnapshot> Proofs);
-public sealed record TraceEntry(string Rule, string Container, List<string> Conditions, List<string> Conclusions);
-public sealed record CalculateResponse(object Value, Dictionary<string, object?> Context);
+    Dictionary<string, object?> Context, IReadOnlyList<ProofSnapshot> Proofs)
+{
+    public Dictionary<string, double> ContextCertainties { get; init; } = new();
+}
+public sealed record TraceEntry(string Rule, string Container, List<string> Conditions, List<string> Conclusions)
+{
+    public IReadOnlyList<ConclusionEvidence> Evidence { get; init; } = [];
+}
+public sealed record CalculateResponse(object Value, Dictionary<string, object?> Context)
+{
+    public Dictionary<string, double> ContextCertainties { get; init; } = new();
+}
 
 public sealed class RuleSyntaxException : Exception
 {

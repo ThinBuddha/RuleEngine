@@ -1,10 +1,38 @@
 ﻿using Rules.Model;
+using System;
 using System.Runtime.InteropServices;
 
 namespace Rules.Expression
 {
     public abstract class TConstantValue : TFactor
     {
+        public double Certainty { get; private protected set; } = 1;
+
+        public TConstantValue WithCertainty(double certainty)
+        {
+            if (certainty is not (> 0 and <= 1))
+                throw new ArgumentOutOfRangeException(nameof(certainty), "Certainty must be greater than 0 and at most 1.");
+
+            var value = (TConstantValue)MemberwiseClone();
+            value.Certainty = certainty;
+            return value;
+        }
+
+        internal object ToScalar() => this switch
+        {
+            TConstantStringValue text => text.Value,
+            TConstantNumValue number when number.Value.ValueType == TConstantNumValue.BoolType => number.Value.BoolValue,
+            TConstantNumValue number when number.Value.ValueType == TConstantNumValue.DoubleType => number.Value.DoubleValue,
+            TConstantNumValue number => number.Value.IntValue,
+            _ => null
+        };
+
+        internal bool HasSameValue(TConstantValue other)
+        {
+            var left = ToScalar();
+            return ReferenceEquals(this, other) || (left != null && Equals(left, other.ToScalar()));
+        }
+
         public abstract bool IsEqual(TConstantValue value);
         public abstract bool IsBigger(TConstantValue value);
         public abstract bool IsSmaller(TConstantValue value);
@@ -57,9 +85,9 @@ namespace Rules.Expression
         {
             switch (Value.ValueType)
             {
-                case IntType: return new TConstantNumValue(Value.IntValue);
-                case DoubleType: return new TConstantNumValue(Value.DoubleValue);
-                case BoolType: return new TConstantNumValue(Value.BoolValue);
+                case IntType: return new TConstantNumValue(Value.IntValue) { Certainty = Certainty };
+                case DoubleType: return new TConstantNumValue(Value.DoubleValue) { Certainty = Certainty };
+                case BoolType: return new TConstantNumValue(Value.BoolValue) { Certainty = Certainty };
                 default: throw new TExprException("Unknown value type");
             }
         }
@@ -340,7 +368,7 @@ namespace Rules.Expression
 
         public override TConstantValue Clone()
         {
-            return new TConstantStringValue(Value);
+            return new TConstantStringValue(Value) { Certainty = Certainty };
         }
 
         private int Size(string value)

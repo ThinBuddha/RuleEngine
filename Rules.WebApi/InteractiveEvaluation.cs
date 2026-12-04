@@ -33,7 +33,7 @@ public static class InteractiveEvaluation
                 !answer.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String ||
                 type.GetString() != "answer" || !answer.TryGetProperty("value", out var value))
                 throw new JsonException("Expected a fact answer");
-            return value;
+            return answer.TryGetProperty("certainty", out _) ? answer : value;
         }
 
         try

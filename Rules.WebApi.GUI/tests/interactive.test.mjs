@@ -45,8 +45,9 @@ function run(operation, request, answer) {
         const message = JSON.parse(data)
         if (message.type === 'unknownValue') {
           prompts.push(message.name)
-          const value = await answer(message.name, socket, message.choices, message.why, message.inputType)
-          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'answer', value }))
+          const response = await answer(message.name, socket, message.choices, message.why, message.inputType)
+          const fields = response && typeof response === 'object' && 'certainty' in response ? response : { value: response }
+          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'answer', ...fields }))
         } else {
           clearTimeout(timeout)
           resolve({ ...message, prompts })
@@ -56,6 +57,25 @@ function run(operation, request, answer) {
     }
   })
 }
+
+test('answer certainty reaches the proof and survives context reuse', async () => {
+  const first = await run('evaluate', {
+    source: 'RuleContainer C Rule first Weight 80 If Answer Then Intermediate',
+    mode: 'deduction', query: 'Intermediate', context: {},
+  }, () => ({ value: true, certainty: 0.9 }))
+  assert.equal(first.type, 'result')
+  assert.equal(first.result.context.Answer, true)
+  assert.equal(first.result.contextCertainties.Answer, 0.9)
+  assert.ok(Math.abs(first.result.proofs[0].root.certainty - 0.72) < 1e-12)
+  assert.ok(Math.abs(first.result.trace[0].evidence[0].certainty - 0.72) < 1e-12)
+
+  const next = await run('evaluate', {
+    source: 'RuleContainer C Rule second Certainty 75 If Intermediate Then Goal',
+    mode: 'once', context: first.result.context, contextCertainties: first.result.contextCertainties,
+  }, () => assert.fail('Known facts should not prompt'))
+  assert.equal(next.type, 'result')
+  assert.ok(Math.abs(next.result.contextCertainties.Goal - 0.54) < 1e-12)
+})
 
 test('calculation resumes through multiple prompts and caches each answer', async () => {
   const response = await run('calculate', { expression: 'A + B + A', context: {} }, (name) => name === 'A' ? 2 : 3)

@@ -1,5 +1,5 @@
 <script setup>
-import { proofValue } from './proof.js'
+import { formatCertainty, proofValue } from './proof.js'
 defineProps({ node: Object, expanded: Set, activeId: Number, selectedId: Number, prefix: String })
 defineEmits(['evidence'])
 </script>
@@ -11,6 +11,7 @@ defineEmits(['evidence'])
         <span class="kind">{{ node.kind }}</span> <strong>{{ node.text }}</strong>
         <span class="state" :class="node.state">{{ node.state }}</span>
         <code v-if="node.value !== null">{{ proofValue(node.value) }}</code>
+        <span v-if="node.certainty != null" class="state">{{ formatCertainty(node.certainty) }} certainty</span>
         <span v-if="node.id === activeId">— current question</span>
       </summary>
       <p v-if="node.source" class="source">Source: {{ node.source }}</p>

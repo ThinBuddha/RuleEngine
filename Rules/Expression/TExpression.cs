@@ -159,18 +159,30 @@ namespace Rules.Expression
 
         public void Evaluate(ValueBag context)
         {
+            Evaluate(context, 1, 1);
+        }
+
+        internal ConclusionEvidence Evaluate(ValueBag context, double premises, double weight)
+        {
             using var proof = context.ProofRecorder?.Begin(ProofNodeKind.Conclusion, ToString());
-            if (RightExpr == null)
-            {
-                context.AddOrUpdateValue(LeftExpr, new TConstantNumValue(true));
-            }
-            else
-            {
-                TConstantValue result = RightExpr.Evaluate(context);
-                context.AddOrUpdateValue(LeftExpr, result);
-            }
-            proof?.Complete(context.GetValue(LeftExpr));
-            context.ProofRecorder?.Remember(LeftExpr, EvidenceSource.RuleConclusion);
+            var value = EvaluateValue(context, premises, weight);
+            return AssertValue(context, value, proof);
+        }
+
+        internal TConstantValue EvaluateValue(ValueBag context, double premises, double weight)
+        {
+            using var evidence = context.TrackEvidence();
+            var value = RightExpr == null ? new TConstantNumValue(true) : RightExpr.Evaluate(context);
+            return value.WithCertainty(Math.Max(double.Epsilon, weight * Math.Min(premises, evidence.Certainty)));
+        }
+
+        internal ConclusionEvidence AssertValue(ValueBag context, TConstantValue value, ProofRecorder.Scope proof)
+        {
+            var selected = context.AssertValue(LeftExpr, value);
+            proof?.Complete(value, value.Certainty);
+            proof?.Source(EvidenceSource.RuleConclusion);
+            if (selected) context.ProofRecorder?.Remember(LeftExpr, EvidenceSource.RuleConclusion);
+            return new ConclusionEvidence(LeftExpr, value.ToScalar(), value.Certainty);
         }
     }
 
@@ -413,6 +425,7 @@ namespace Rules.Expression
                 context.AddOrUpdateValue(Name, currentValue);
             };
 
+            context.ObserveEvidence(currentValue);
             context.ProofRecorder?.Read(Name, currentValue);
 
             // Make sure the returning value is cloned, since of course we cannot continue evaluating with the value in the context
@@ -430,7 +443,7 @@ namespace Rules.Expression
                     castedValue.ApplyMinusSign();
                 }
             }
-            proof?.Complete(result);
+            proof?.Complete(result, currentValue.Certainty);
             return result;
         }
 

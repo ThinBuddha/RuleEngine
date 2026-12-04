@@ -26,12 +26,35 @@ namespace Rules.Model
         public DeductionProof GetDeductionProof() => ProofRecorder?.Snapshot();
 
         private readonly Dictionary<string, TConstantValue> _values = [];
+        private EvidenceScope _evidenceScope;
 
         public IReadOnlyDictionary<string, TConstantValue> Values => _values;
 
         public void AddOrUpdateValue(string name, TConstantValue value)
         {
             _values[name] = value;
+        }
+
+        internal bool AssertValue(string name, TConstantValue value)
+        {
+            if (TryGetValue(name, out var current) && current != null &&
+                current.HasSameValue(value) && current.Certainty >= value.Certainty) return false;
+
+            AddOrUpdateValue(name, value);
+            return true;
+        }
+
+        internal void ObserveEvidence(TConstantValue value) => _evidenceScope?.Include(value.Certainty);
+
+        internal EvidenceScope TrackEvidence() => _evidenceScope = new EvidenceScope(this, _evidenceScope);
+
+        internal sealed class EvidenceScope(ValueBag owner, EvidenceScope previous) : IDisposable
+        {
+            internal double Certainty { get; private set; } = 1;
+
+            internal void Include(double certainty) => Certainty = Math.Min(Certainty, certainty);
+
+            public void Dispose() => owner._evidenceScope = previous;
         }
 
         public TConstantValue GetValue(string name)

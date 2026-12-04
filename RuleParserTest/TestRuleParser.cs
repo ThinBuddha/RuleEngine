@@ -46,7 +46,7 @@ namespace RuleParserTest
         [Theory]
         [InlineData("Priority 12 Weight 75", 12, 0.75)]
         [InlineData("Priority 12 cErTaInTy 87.5", 12, 0.875)]
-        [InlineData("Weight 0", 1, 0.0)]
+        [InlineData("Weight 0.5", 1, 0.005)]
         [InlineData("Certainty 100", 1, 1.0)]
         [InlineData("", 1, 1.0)]
         public void ParsesOptionalRuleWeight(string header, int priority, double weight)
@@ -73,6 +73,7 @@ namespace RuleParserTest
         [InlineData("Weight")]
         [InlineData("Certainty high")]
         [InlineData("Weight -1")]
+        [InlineData("Weight 0")]
         [InlineData("Certainty 100.1")]
         [InlineData("Weight 1.0e500")]
         [InlineData("Weight 25 Certainty 75")]

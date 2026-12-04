@@ -69,11 +69,17 @@ public sealed record EvaluateRequest(
     string? Query,
     Dictionary<string, JsonElement>? Context,
     string? ModelSource = null,
-    string? ModelFileName = null);
+    string? ModelFileName = null)
+{
+    public Dictionary<string, double>? ContextCertainties { get; init; }
+}
 
 public sealed record CalculateRequest(
     string Expression,
     Dictionary<string, JsonElement>? Context,
     string? Source = null,
     string? ModelSource = null,
-    string? ModelFileName = null);
+    string? ModelFileName = null)
+{
+    public Dictionary<string, double>? ContextCertainties { get; init; }
+}

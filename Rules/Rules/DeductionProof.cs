@@ -11,7 +11,10 @@ namespace Rules.Rules
 
     /// <summary>An immutable snapshot; references point to node IDs within the same proof.</summary>
     public sealed record ProofNode(int Id, ProofNodeKind Kind, string Text, ProofState State,
-        object Value, EvidenceSource? Source, int? EvidenceId, IReadOnlyList<ProofNode> Children);
+        object Value, EvidenceSource? Source, int? EvidenceId, IReadOnlyList<ProofNode> Children)
+    {
+        public double? Certainty { get; init; }
+    }
     public sealed record DeductionProof(ProofNode Root, int? ActiveNodeId)
     {
         public string Container { get; init; }
@@ -29,9 +32,10 @@ namespace Rules.Rules
             internal object Value;
             internal EvidenceSource? Source;
             internal int? EvidenceId;
+            internal double? Certainty;
             internal readonly List<Node> Children = new();
             internal ProofNode Snapshot() => new(Id, Kind, Text, State, Value, Source, EvidenceId,
-                Array.AsReadOnly(Children.Select(child => child.Snapshot()).ToArray()));
+                Array.AsReadOnly(Children.Select(child => child.Snapshot()).ToArray())) { Certainty = Certainty };
         }
         private readonly Stack<Node> _path = new();
         private readonly Dictionary<string, int> _evidence = new(StringComparer.Ordinal);
@@ -53,7 +57,7 @@ namespace Rules.Rules
             using var scope = Begin(ProofNodeKind.Evidence, name);
             if (_evidence.TryGetValue(name, out var id)) _path.Peek().EvidenceId = id;
             else _path.Peek().Source = EvidenceSource.SuppliedFact;
-            scope.Complete(value);
+            scope.Complete(value, value.Certainty);
         }
         internal void Remember(string name, EvidenceSource source)
         {
@@ -66,22 +70,17 @@ namespace Rules.Rules
             internal Scope(ProofRecorder owner) => _owner = owner;
             internal void State(ProofState state) => _owner._path.Peek().State = state;
             internal void Source(EvidenceSource source) => _owner._path.Peek().Source = source;
-            internal void Complete(bool result)
+            internal void Complete(bool result, double? certainty = null)
             {
                 State(result ? ProofState.Succeeded : ProofState.Failed);
                 _owner._path.Peek().Value = result;
+                _owner._path.Peek().Certainty = certainty;
             }
-            internal void Complete(TConstantValue value)
+            internal void Complete(TConstantValue value, double? certainty = null)
             {
                 State(value == null ? ProofState.Unknown : ProofState.Succeeded);
-                _owner._path.Peek().Value = value switch
-                {
-                    TConstantStringValue s => s.Value,
-                    TConstantNumValue n when n.Value.ValueType == TConstantNumValue.BoolType => n.Value.BoolValue,
-                    TConstantNumValue n when n.Value.ValueType == TConstantNumValue.DoubleType => n.Value.DoubleValue,
-                    TConstantNumValue n => n.Value.IntValue,
-                    _ => null
-                };
+                _owner._path.Peek().Value = value?.ToScalar();
+                _owner._path.Peek().Certainty = certainty;
             }
             public void Dispose()
             {

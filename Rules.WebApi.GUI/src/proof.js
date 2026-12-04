@@ -14,3 +14,9 @@ export function indexProof(root) {
 export function proofValue(value) {
   return value === null || value === undefined ? '' : JSON.stringify(value)
 }
+
+const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 })
+
+export function formatCertainty(value) {
+  return value < 0.0001 ? `<${percent.format(0.0001)}` : percent.format(value)
+}

@@ -7,6 +7,7 @@ import { inputHint, parsePromptValue } from './promptValue'
 const dialog = ref(null)
 const prompt = ref(null)
 const answer = ref('')
+const certainty = ref(100)
 const validationError = ref('')
 const promptVersion = ref(0)
 const whyView = ref('tree')
@@ -26,7 +27,12 @@ function finish(value = null) {
 function submit() {
   const result = parsePromptValue(answer.value, prompt.value.choices, prompt.value.inputType)
   if (result.error) { validationError.value = result.error; return }
-  finish(result.value)
+  const score = Number(certainty.value) / 100
+  if (!(score > 0 && score <= 1)) {
+    validationError.value = 'Enter a certainty greater than 0% and at most 100%.'
+    return
+  }
+  finish({ value: result.value, certainty: score })
 }
 
 async function ask(name, choices, signal, why, inputType = null) {
@@ -36,6 +42,7 @@ async function ask(name, choices, signal, why, inputType = null) {
   promptVersion.value++
   whyView.value = 'tree'
   answer.value = inputType?.kind === 'boolean' || choices.length ? null : ''
+  certainty.value = 100
   validationError.value = ''
   const result = new Promise((resolve) => { resolveAnswer = resolve })
   const cancel = () => finish()
@@ -65,6 +72,8 @@ defineExpose({ ask })
       <input v-else id="fact-value" v-model="answer" :type="['integer', 'real'].includes(prompt.inputType?.kind) ? 'number' : 'text'"
         :step="prompt.inputType?.kind === 'integer' ? '1' : 'any'" autocomplete="off" autofocus>
       <small v-if="inputHint(prompt.inputType)" class="type-hint">{{ inputHint(prompt.inputType) }}</small>
+      <label class="certainty" for="fact-certainty">Certainty (%)</label>
+      <input id="fact-certainty" v-model="certainty" type="number" step="any" max="100" required>
       <p v-if="validationError" class="input-error" role="alert">{{ validationError }}</p>
       <details v-if="prompt.why" :key="promptVersion" class="why">
         <summary>Why this question?</summary>
@@ -97,5 +106,6 @@ select:focus, input:focus { outline: 2px solid #c8f169; }
 .why > summary { cursor: pointer; color: #c8f169; }
 .why-toggle { margin-top: 12px; }
 .type-hint { display: block; margin-top: 8px; color: #a5b5c7; }
+.certainty { margin-top: 12px; }
 .input-error { margin: 8px 0 0; color: #ffc0b3; font-size: 12px; }
 </style>

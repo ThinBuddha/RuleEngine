@@ -46,9 +46,9 @@ namespace Rules.Rules
             {
                 try
                 {
-                    if (rule.Evaluate(context))
+                    if (rule.Evaluate(context, out var conclusions))
                     {
-                        _evalResult.AddOrGetRule(rule);
+                        _evalResult.AddOrGetRule(rule).Record(conclusions);
                     }
                 }
                 catch (TExprException ee)
@@ -85,10 +85,10 @@ namespace Rules.Rules
                     if (firedRules.Contains(rule)) continue;
                     try
                     {
-                        if (rule.Evaluate(context))
+                        if (rule.Evaluate(context, out var conclusions))
                         {
                             firedRules.Add(rule);
-                            RuleTrace ruleTrace = _evalResult.AddOrGetRule(rule);
+                            _evalResult.AddOrGetRule(rule).Record(conclusions);
                             ruleGotFired = true;
                         }
                     }
@@ -127,8 +127,9 @@ namespace Rules.Rules
             _query = query;
             try
             {
+                using var evidence = context.TrackEvidence();
                 _evalResult.ProvenByInduction = _query.Evaluate(context);
-                root.Complete(_evalResult.ProvenByInduction.Value);
+                root.Complete(_evalResult.ProvenByInduction.Value, evidence.Certainty);
             }
             catch(TExprException ee)
             {
@@ -189,43 +190,84 @@ namespace Rules.Rules
                     input?.Source(EvidenceSource.UserAnswer);
                     input?.State(ProofState.WaitingForInput);
                     var answer = context.MessageSink.GetUserInput?.Invoke(subject, context);
-                    input?.Complete(answer);
+                    input?.Complete(answer, answer?.Certainty);
                     if (answer != null) context.ProofRecorder?.Remember(subject.Name, EvidenceSource.UserAnswer);
                     return answer;
                 }
-                else
-                {
-                    int i = 0;
-                    bool proven = false;
-                    while (!proven && i < rules.Count)
-                    {
-                        Rule rule = rules[i++];
-                        using var attempt = context.ProofRecorder?.Begin(ProofNodeKind.Rule, $"{OriginOf(rule)}/{rule.Name}");
-                        proven = true;
-                        foreach (TCompareExpression c in rule.Conditions)
-                        {
-                            using var condition = context.ProofRecorder?.Begin(ProofNodeKind.Condition, c.ToString());
-                            if (!proven)
-                            {
-                                condition?.State(ProofState.Skipped);
-                                continue;
-                            }
-                            proven = c.Evaluate(context);
-                            condition?.Complete(proven);
-                        }
-                        if (proven)
-                        {
-                            rule.AssertConclusions(context);
-                            _evalResult.AddOrGetRule(rule, _ruleOrigins == null ? null : OriginOf(rule));
-                        }
-                        attempt?.Complete(proven);
-                    }
-                    return proven ? context.GetValue(subject.Name) : null;
-                }
+                return DeduceValue(subject.Name, context, rules);
             }
             else
             {
                 return context.MessageSink.GetUserInput?.Invoke(subject, context);
+            }
+        }
+
+        private TConstantValue DeduceValue(string name, ValueBag context, List<Rule> rules)
+        {
+            for (var index = 0; index < rules.Count; index++)
+            {
+                var rule = rules[index];
+                using (var attempt = context.ProofRecorder?.Begin(ProofNodeKind.Rule, $"{OriginOf(rule)}/{rule.Name}"))
+                {
+                    if (!rule.TryMatch(context, out var certainty))
+                    {
+                        attempt?.Complete(false);
+                        continue;
+                    }
+
+                    var evidence = rule.AssertConclusions(context, certainty);
+                    _evalResult.AddOrGetRule(rule, _ruleOrigins == null ? null : OriginOf(rule)).Record(evidence);
+                    attempt?.Complete(true);
+                }
+
+                if (index + 1 < rules.Count) RecordSupportingAlternatives(name, context, rules, index + 1);
+                return context.GetValue(name);
+            }
+
+            return null;
+        }
+
+        private void RecordSupportingAlternatives(string name, ValueBag context, List<Rule> rules, int first)
+        {
+            var establishedValue = context.GetValue(name);
+
+            // Look for corroboration using known facts, without prompting or seeding the answer being proved.
+            var known = new ValueBag { ProofRecorder = context.ProofRecorder };
+            foreach (var fact in context.Values)
+                if (fact.Key != name) known.AddOrUpdateValue(fact.Key, fact.Value);
+
+            for (var index = first; index < rules.Count; index++)
+            {
+                var rule = rules[index];
+                using var attempt = context.ProofRecorder?.Begin(ProofNodeKind.Rule, $"{OriginOf(rule)}/{rule.Name}");
+                try
+                {
+                    var supports = false;
+                    if (rule.TryMatch(known, out var certainty))
+                    {
+                        foreach (var conclusion in rule.Conclusions)
+                        {
+                            if (conclusion.LeftExpr != name) continue;
+
+                            using var proof = context.ProofRecorder?.Begin(ProofNodeKind.Conclusion, conclusion.ToString());
+                            var value = conclusion.EvaluateValue(known, certainty, rule.Weight.Value);
+                            if (!establishedValue.HasSameValue(value))
+                            {
+                                proof?.State(ProofState.Skipped);
+                                continue;
+                            }
+
+                            var evidence = conclusion.AssertValue(context, value, proof);
+                            _evalResult.AddOrGetRule(rule, _ruleOrigins == null ? null : OriginOf(rule)).Record([evidence]);
+                            supports = true;
+                        }
+                    }
+                    attempt?.Complete(supports);
+                }
+                catch (Exception exception) when (exception is TExprException or ArithmeticException)
+                {
+                    attempt?.State(ProofState.Unknown);
+                }
             }
         }
     }
