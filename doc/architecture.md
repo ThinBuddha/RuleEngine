@@ -13,8 +13,8 @@ flowchart LR
     Builder --> Model[RuleContainers and expressions]
     Model --> Task[TTask]
     Task --> Engine[RuleEngine]
-    Context[ValueBag facts] <--> Engine
-    Engine --> Trace[Evaluation result and rule trace]
+    Context[ValueBag facts and certainty scores] <--> Engine
+    Engine --> Trace[Evaluation result and scored rule trace]
     Query[Text query] --> Interpreter[QueryInterpreter]
     Interpreter --> Engine
     Missing[User or application callback] --> Context
@@ -59,6 +59,8 @@ Syntax errors are collected as `(message, parseTree)` tuples. The parser attempt
 
 For a complete rule file, `RuleParser` accepts one optional `enforce model "filename"` header before its containers. It records the filename in `ModelFileName` and the parse tree while continuing to build the rule containers. The API requires the referenced model text and filename in requests with this header; the command shell loads it from the rule file's directory. `RuleModelValidator` then checks IDs, expression kinds, units, and literal domains against the compiled model before evaluation.
 
+In a rule header, `Weight` and `Certainty` both emit a `Weight` parse-tree item. `RulesBuilder` converts the percentage to a `Rule.Weight` value greater than `0` and at most `1`. The default is `1`. See the [rule language reference](rule-language.md#containers-and-rules) for the header syntax.
+
 ### `Rules`
 
 This is the domain and runtime library.
@@ -67,15 +69,15 @@ Its main concepts are:
 
 | Type | Responsibility |
 | --- | --- |
-| `ValueBag` | Stores named `TConstantValue` facts for one evaluation context. |
+| `ValueBag` | Stores named `TConstantValue` facts and tracks the certainty of evidence read during evaluation. |
 | `TExpression`, `TTerm`, `TFactor` | Represent and evaluate arithmetic expressions with normal precedence. |
 | `TCompareExpression` | Compares two expressions or evaluates one Boolean expression. |
-| `TAssignExpression` | Writes a calculated or Boolean fact into a `ValueBag`. |
-| `Rule` | Holds conditions, conclusions, priority, and weight. |
+| `TAssignExpression` | Calculates a conclusion's value and certainty and asserts it into a `ValueBag`. |
+| `Rule` | Holds conditions, conclusions, priority, and weight, and collects the certainty of matched premises. |
 | `RuleContainer` | Groups rules for evaluation. |
 | `RuleEngine` | Evaluates one container using fire-once, iteration, or deduction. |
 | `TTask` | Evaluates forward containers sequentially; runs one combined deduction query across their rules. |
-| `RuleEvaluateResult` | Reports fired rules and deduction status. |
+| `RuleEvaluateResult` | Reports fired rules, their scored assertions, and the deduction result and proof. |
 
 The `T` prefix distinguishes this expression model from LINQ expression types and, for `TTask`, from `System.Threading.Tasks.Task`.
 
@@ -116,7 +118,7 @@ When a rule needs an unknown fact, the shell prompts for a Boolean, integer, dou
 
 `RuleRuntimeService` is request-scoped. Each evaluation creates its own parsed rule graph, engines, task, query, trace, model types, and `ValueBag`, including an instance-owned `MessageSink`. No mutable evaluation state or callbacks are shared between sessions, and requests do not need a global serialization lock. Each WebSocket conversation retains its evaluation state while waiting for answers and resumes that same evaluation. Noninteractive HTTP requests report unresolved facts in an error response.
 
-Facts persist between runs in the browser, not in a long-lived server-side engine. Each request reconstructs a fresh context from the supplied JSON. Containers within one evaluation intentionally share that context, but separate evaluations never share it, even for the same browser user.
+The browser carries facts and their certainty scores between runs. Each request reconstructs a fresh `ValueBag` from scalar values in `context` and scores in `contextCertainties`. Containers within one evaluation share that bag. An interactive answer can supply its own `certainty`, which defaults to `1`. The Workbench shows scores in the fact context, rule trace, and deduction tree. See [API proof snapshots](api-proof-snapshots.md) for the wire format.
 
 ### Tests
 
@@ -128,7 +130,7 @@ Facts persist between runs in the browser, not in a long-lived server-side engin
 
 ### Facts and values
 
-`ValueBag` is a dictionary from identifier names to `TConstantValue`. Supported concrete values are numeric/Boolean (`TConstantNumValue`) and string (`TConstantStringValue`). Assigning a conclusion updates the bag; reading an absent identifier delegates value resolution through `context.MessageSink.NotifyUnknownValue`.
+`ValueBag` is a dictionary from identifier names to `TConstantValue`. Supported concrete values are numeric/Boolean (`TConstantNumValue`) and string (`TConstantStringValue`). A `TConstantValue` carries its scalar payload and a certainty score, which defaults to `1` for supplied facts and answers. Reading an absent identifier delegates value resolution through `context.MessageSink.NotifyUnknownValue`.
 
 A bare conclusion such as `Access.Allowed` stores Boolean `true`. An assignment such as `Price.Total := Price.Base * 1.21` evaluates the right-hand expression and stores its result.
 
@@ -146,6 +148,12 @@ Each `ValueBag` owns a `MessageSink` exposing two instance delegates:
 Embedding applications register callbacks on `context.MessageSink`, not on the `MessageSink` class. During evaluation, the engine temporarily installs its unknown-value resolver on that context and restores the previous resolver on exit, including when evaluation throws. Creating another engine or evaluating another context cannot replace these callbacks.
 
 For fire-once and iteration, an unknown value is requested from the application. During deduction, the engine first searches for rules whose conclusions assign the requested identifier. It asks the application only when no matching rule exists.
+
+### Certainty propagation
+
+`TId` reports the score of each fact read to the active evidence scope in `ValueBag`. `Rule` takes the minimum across the facts used to match its conditions. For each conclusion, `TAssignExpression` also includes any facts read while calculating the assigned value, then multiplies the minimum by `Rule.Weight`. An expression that reads only literals contributes certainty `1`. For example, a rule with weight `0.8` using facts scored `0.9` and `0.95` produces a conclusion scored `0.72`. A rule with weight `0.75` that uses this conclusion as its sole evidence produces `0.54`.
+
+`ValueBag` keeps the strongest score for repeated assertions of the same value. Each scored assertion remains available in `RuleTrace.Evidence`, including lower-scoring support. In forward modes, an assignment of a different value follows the existing evaluation order. Each rule scores its conclusions when it fires, so a later increase in a premise's certainty affects subsequent evaluations of rules that read it.
 
 ### Evaluation strategies
 
@@ -165,23 +173,21 @@ Rules are visited in their current container order. Dependencies can resolve ove
 
 #### Deduction
 
-The task assembles a temporary container containing the rules from every deduction container, in file order, and evaluates the query once. This lets a rule in one original container depend on a conclusion in another. The temporary container borrows rule instances; the original containers are unchanged and the borrowed list is cleared after evaluation. When the engine encounters an unknown identifier, it searches backwards for rules that conclude that identifier, evaluates their conditions recursively, and asserts the first proven conclusion. Competing conclusions are tried in container order, then rule order. The result is:
+The task assembles a temporary container containing the rules from every deduction container, in file order, and evaluates the query once. This lets a rule in one original container depend on a conclusion in another. The temporary container borrows rule instances; the original containers are unchanged and the borrowed list is cleared after evaluation. When the engine encounters an unknown identifier, it evaluates candidate rules recursively in container and rule order. The first successful rule establishes the value. Subsequent candidates can add support for that value using facts already available, with the identifier being proved excluded from those facts. The result is:
 
 - `true` when the query is proven;
 - `false` when the root query is determined to be false or cannot be derived by the current implementation;
 - `null` when an intermediate value cannot be determined.
 
-`RuleEvaluateResult.RuleTrace` records the rules used to reach conclusions.
-
 #### Deduction explanations (core)
 
 `RuleEvaluateResult.Proof` contains an immutable `DeductionProof` snapshot after deduction. Its root is the query; descendant nodes record fact-resolution goals, rule attempts, conditions, evaluated operands, conclusions, and evidence. The existing flat `RuleTrace` remains available for compatibility. Forward evaluation does not create a deduction proof.
 
-The proof is recorded during evaluation, not reconstructed from fired rules. Failed alternatives are retained, and conditions skipped after a false condition are marked `Skipped` without evaluating them. A resolved Boolean fact with value `false` is successful evidence; a false condition is `Failed`; an unestablished fact is `Unknown`. In particular, the proof can be unknown where the legacy `ProvenByInduction` result reports false. Rule ordering, first-success selection, and the existing exception/result policy are unchanged.
+The engine records the proof during evaluation. Failed alternatives are retained, and conditions skipped after a false condition are marked `Skipped` without evaluating them. A resolved Boolean fact with value `false` is successful evidence, a false condition is `Failed`, and an unestablished fact is `Unknown`. The proof can be unknown where `ProvenByInduction` reports false. Resolved evidence, conditions, conclusions, goals, and query results carry a certainty score. The Boolean result and the certainty score describe different aspects of the evaluation.
 
 During an input callback, call `context.GetDeductionProof()` to obtain the Why-tree so far. `ActiveNodeId` identifies the evidence node waiting for input; its ancestors explain why that value is needed. The returned snapshot does not change after the callback returns. The completed snapshot on the result has no active node. Recording state is restored on exit, including exceptions and nested evaluations; outside evaluation the context normally returns null. An exception still propagates according to existing behavior rather than returning a new result object.
 
-Evidence identifies supplied facts, user answers, and rule conclusions. `EvidenceId` references an earlier node within the same proof when a value is reused. Consumers must retain these references when constructing a filtered How view: supporting evidence can originate in an earlier, unsuccessful rule attempt. Values are copied as scalar snapshots, so later fact assignments cannot alter recorded evidence. IDs are local to a proof, not globally unique. Facts retained from a previous run are treated as supplied facts; provenance is not persisted across separate evaluations.
+Evidence identifies supplied facts, user answers, and rule conclusions. `EvidenceId` references the selected supporting node within the same proof when a value is reused. Consumers must retain these references when constructing a filtered How view: supporting evidence can originate in an earlier, unsuccessful rule attempt. The snapshot captures the scalar value and its certainty at the time of recording. IDs are local to a proof, not globally unique. Facts retained from a previous run enter the new proof as supplied facts with their saved scores.
 
 The API exposes these snapshots as `why` on interactive prompts and `proofs` on evaluation results and missing-fact errors; see [API proof snapshots](api-proof-snapshots.md). For deduction, `TTask.TaskEvaluateResults.Evaluations` contains the one combined evaluation even if no rule fired. The legacy `TaskTrace` still retains only evaluations with fired rules. The proof's container label is `All containers` for a combined evaluation; rule nodes and flat trace entries retain the original container names. Duplicate rule names in different containers remain distinct rule instances.
 
@@ -230,7 +236,7 @@ All projects referenced by `Rules.sln` are included in this repository. The pars
 - Identifier lookup in `ValueBag` is case-sensitive even though keyword tokenization is case-insensitive.
 - Rule float literals use a dot as the decimal separator and are parsed with invariant culture; numeric `ToString()` output still follows the process culture.
 - Iteration fires each rule at most once per evaluation; it does not reactivate fired rules when facts subsequently change.
-- Deduction is a first implementation: it follows the first provable rule path and does not build a complete proof tree or detect every cycle.
+- Deduction searches recursively to establish a value. Its additional corroboration pass uses the current fact context, and recursive cycles remain a limitation.
 - Equality is overridden on several domain types without corresponding `GetHashCode` implementations.
 - Formatter-based exception serialization triggers a .NET 10 obsolescence warning.
 - There are existing parser/deduction assertion failures in the test baseline. Rule-engine tests use instance-owned contexts and answer callbacks to avoid static test-state contention.
