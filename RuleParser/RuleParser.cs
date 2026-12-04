@@ -1,6 +1,7 @@
 ﻿using Lexical;
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using Rules.Model;
 
 namespace Rules.Parser
@@ -168,6 +169,8 @@ namespace Rules.Parser
                 }
             }
 
+            RuleWeight();
+
             if (GetNextTokenIfIsKeyword("description", out _))
             {
                 if (!LookAheadHasAnyOf(Token.String, out literal))
@@ -211,6 +214,26 @@ namespace Rules.Parser
             Conclusion();
             
             _parseTree.End(); 
+        }
+
+        private void RuleWeight()
+        {
+            // These keywords are only special in the rule header.
+            if (!LookAheadHasAnyOf(Token.Identifier, out var keyword) ||
+                (!string.Equals(keyword, "weight", StringComparison.OrdinalIgnoreCase) &&
+                 !string.Equals(keyword, "certainty", StringComparison.OrdinalIgnoreCase))) return;
+
+            _tokenizer.GetNextToken();
+            if (!LookAheadHasAnyOf(Token.Integer | Token.Float, out var literal) ||
+                !double.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out var percentage) ||
+                percentage is not (>= 0 and <= 100))
+            {
+                AddSyntaxError("a rule weight from 0 to 100", literal);
+                return;
+            }
+
+            _tokenizer.GetNextToken();
+            _parseTree.Add(ParsedItem.Weight, literal);
         }
 
         private void QuantifiedName()

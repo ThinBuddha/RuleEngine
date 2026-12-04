@@ -7,6 +7,7 @@ RuleContainer Determine.shipping
 
 Rule domestic.standard
 Priority 10
+Weight 85
 If Order.Country = "Netherlands" and
    Order.Weight <= 20 and
    not Order.Is.Express
@@ -27,6 +28,7 @@ RuleContainer <container-name>
 
 Rule <rule-name>
 [Priority <integer>]
+[Weight <percentage> | Certainty <percentage>]
 If <condition> [and <condition> ...]
 Then <conclusion> [and <conclusion> ...]
 ```
@@ -36,6 +38,8 @@ The optional `enforce model` directive must appear before the first container. `
 Container and rule names are identifiers. Dots can be used to qualify names, for example `Pricing.Insurance` or `Customer.Is.Adult`.
 
 `Priority` is optional and defaults to `1`. Lower numeric priorities run first in fire-once mode.
+
+`Weight` and `Certainty` are interchangeable. Specify either keyword once, after `Priority` if present and before `If`. The value is a number from `0` to `100` without a percent sign. Decimal values such as `87.5` are allowed. The default is `100`. The parser stores the value on `Rule.Weight` as a probability from `0` to `1`. The engine currently records this metadata without using it to decide which rules fire.
 
 ## Identifiers and literals
 
@@ -224,7 +228,6 @@ The engine looks for a rule concluding `Travel.By.Train`. To evaluate that rule,
 
 The runtime model contains concepts that rule files cannot currently configure reliably:
 
-- rule weights;
 - container evaluation strategies;
 - rule descriptions (a parser branch exists, but description tokens are not currently consumed and retained correctly).
 

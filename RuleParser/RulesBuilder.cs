@@ -64,6 +64,10 @@ namespace Rules.Parser
 
             switch (parsedItem)
             {                   
+                case ParsedItem.Weight:
+                    ((Rule)item.Item2).Weight = double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture) / 100;
+                    break;
+
                 case ParsedItem.UnitSuffix:
                     ((TConstantNumValue)item.Item2).UnitShortName = value;
                     break;

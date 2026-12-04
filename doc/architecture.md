@@ -225,7 +225,7 @@ All projects referenced by `Rules.sln` are included in this repository. The pars
 
 - Conditions support conjunction (`and`) only; there is no `or` operator.
 - The rule language does not declare an evaluation strategy. The command shell or embedding application sets it.
-- The active syntax has limited support for rule weights and descriptions.
+- The active syntax has limited support for rule descriptions.
 - `ValueBag`, engines, and rule collections are not thread-safe and must not be shared between concurrent evaluations. The web API creates separate instances for each evaluation.
 - Identifier lookup in `ValueBag` is case-sensitive even though keyword tokenization is case-insensitive.
 - Rule float literals use a dot as the decimal separator and are parsed with invariant culture; numeric `ToString()` output still follows the process culture.

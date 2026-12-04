@@ -91,6 +91,6 @@
 
         public static Probability Min { get { return 0; } }
 
-        public static Probability Max { get { return 100; } }
+        public static Probability Max { get { return 1.0; } }
     }
 }

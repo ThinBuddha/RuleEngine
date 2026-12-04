@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using Rules.Expression;
 using Rules.Model;
@@ -85,7 +86,7 @@ namespace Rules.Rules
             result.Append(Environment.NewLine);
             result.Append($"Priority\t{Priority}");
             result.Append(Environment.NewLine);
-            result.Append($"Weight\t\t{Weight}");
+            result.Append(CultureInfo.InvariantCulture, $"Weight\t\t{Weight?.Value * 100}");
             result.Append(Environment.NewLine);
 
             result.Append("If\t\t");

@@ -94,7 +94,7 @@ The mode is chosen **per call** through `TTask.Evaluate(context, evaluationType,
 | Iteration | Revisit rules that have not fired until a full pass fires none. Fired rules are skipped for the rest of this call. | Traverses stored container order, without the fire-once priority sort. A fact change never reactivates an already fired rule in the same call. |
 | Deduction | Evaluate one query and derive an unknown identifier by trying rules whose conclusions assign it; evaluate their conditions recursively. | Candidate rules are tried in rule order until one proves the value. With multiple containers, `TTask` borrows their rules into one temporary container and remembers each rule's origin. |
 
-In both forward modes, all containers run in stored order on the same `ValueBag`. Deduction evaluates a single query over the combined rules. See [RuleEngine.cs](../Rules/Rules/RuleEngine.cs) and [Task.cs](../Rules/Tasks/Task.cs) for the execution paths, and the [language reference](rule-language.md#features-present-in-the-object-model-but-not-in-active-syntax) for limits on configuring weights and descriptions in rule files.
+In both forward modes, all containers run in stored order on the same `ValueBag`. Deduction evaluates a single query over the combined rules. See [RuleEngine.cs](../Rules/Rules/RuleEngine.cs) and [Task.cs](../Rules/Tasks/Task.cs) for the execution paths, and the [language reference](rule-language.md#features-present-in-the-object-model-but-not-in-active-syntax) for limits on configuring descriptions in rule files.
 
 ### Forward execution example
 

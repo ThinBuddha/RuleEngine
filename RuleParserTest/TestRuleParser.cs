@@ -2,6 +2,7 @@
 using Xunit;
 using Rules;
 using Rules.Parser;
+using Rules.Rules;
 
 namespace RuleParserTest
 {
@@ -40,6 +41,48 @@ namespace RuleParserTest
             parser.Parse(input);
             Assert.True(parser.SyntaxErrors.Count == 0, "");
             Assert.True(parser.ParseTree == "Rule(Id(myrule)Prio(Integer(12))If()Cond(CompExpr(Expr(Term(Factor(Id(length)))MathOp(+)Term(Factor(Integer(5))MathOp(*)Factor(Id(width)))MathOp(-)Term(Factor(Integer(12))MathOp(/)Factor(Lhook()Expr(Term(Factor(Id(Factor)))MathOp(-)Term(Factor(Float(3.55))))Rhook())))Compare(>)Expr(Term(Factor(Id(smallNumber))))))Then()Concl(AssignExpr(Id(smallNumber)Assign(:=)Expr(Term(Factor(Id(length)))MathOp(+)Term(Factor(Integer(5))MathOp(*)Factor(Id(width)))MathOp(-)Term(Factor(Integer(12))MathOp(/)Factor(Lhook()Expr(Term(Factor(Id(Factor)))MathOp(-)Term(Factor(Float(3.55E13))))Rhook()))))))", "");
+        }
+
+        [Theory]
+        [InlineData("Priority 12 Weight 75", 12, 0.75)]
+        [InlineData("Priority 12 cErTaInTy 87.5", 12, 0.875)]
+        [InlineData("Weight 0", 1, 0.0)]
+        [InlineData("Certainty 100", 1, 1.0)]
+        [InlineData("", 1, 1.0)]
+        public void ParsesOptionalRuleWeight(string header, int priority, double weight)
+        {
+            var parser = new RuleParser(RulePart.RuleContainer);
+            parser.Parse($"RuleContainer C Rule R {header} If Weight > 10 Then Certainty");
+
+            Assert.Empty(parser.SyntaxErrors);
+            var container = Assert.Single(((RulesBuilder)parser.Builder).RuleContainers.Containers);
+            var rule = Assert.Single(container.Rules);
+            Assert.Equal(priority, rule.Priority);
+            Assert.Equal(weight, rule.Weight.Value);
+            Assert.Equal("Weight > 10", Assert.Single(rule.Conditions).ToString());
+            Assert.Equal("Certainty", Assert.Single(rule.Conclusions).LeftExpr);
+
+            var ruleParser = new RuleParser();
+            ruleParser.Parse(rule.ToString());
+
+            Assert.Empty(ruleParser.SyntaxErrors);
+            Assert.Equal(weight, Assert.IsType<Rule>(ruleParser.Builder.Result).Weight.Value);
+        }
+
+        [Theory]
+        [InlineData("Weight")]
+        [InlineData("Certainty high")]
+        [InlineData("Weight -1")]
+        [InlineData("Certainty 100.1")]
+        [InlineData("Weight 1.0e500")]
+        [InlineData("Weight 25 Certainty 75")]
+        [InlineData("Weight 25 Priority 12")]
+        public void RejectsInvalidRuleWeight(string header)
+        {
+            var parser = new RuleParser();
+            parser.Parse($"Rule R {header} If Ready Then Done");
+
+            Assert.NotEmpty(parser.SyntaxErrors);
         }
 
         [Fact]
