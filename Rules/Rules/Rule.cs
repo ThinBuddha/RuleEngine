@@ -120,7 +120,12 @@ namespace Rules.Rules
 
         public override bool Equals(object rule)
         {
-            return this == rule || Name == (rule as Rule).Name; 
+            return rule is Rule other && StringComparer.Ordinal.Equals(Name, other.Name);
+        }
+
+        public override int GetHashCode()
+        {
+            return Name == null ? 0 : StringComparer.Ordinal.GetHashCode(Name);
         }
     }
 

@@ -94,8 +94,15 @@ namespace Rules.Expression
 
         public override bool Equals(object expression)
         {
-            // TODO: override GetHashCode() instead
-            return this == expression || ToString() == (expression as TCompareExpression).ToString(); 
+            return ReferenceEquals(this, expression)
+                || (expression is TCompareExpression other
+                    && LeftExpr != null && other.LeftExpr != null
+                    && StringComparer.Ordinal.Equals(ToString(), other.ToString()));
+        }
+
+        public override int GetHashCode()
+        {
+            return LeftExpr == null ? 0 : StringComparer.Ordinal.GetHashCode(ToString());
         }
 
         private bool ApplyOperator(TConstantValue leftResult, ValueBag context)
@@ -382,8 +389,13 @@ namespace Rules.Expression
 
         public override bool Equals(object id)
         {
-            // TODO: override GetHashCode() instead
-            return this == id || ToString() == (id as TId).ToString();
+            return ReferenceEquals(this, id)
+                || (id is TId other && StringComparer.Ordinal.Equals(ToString(), other.ToString()));
+        }
+
+        public override int GetHashCode()
+        {
+            return StringComparer.Ordinal.GetHashCode(ToString());
         }
 
         public override TConstantValue Evaluate(ValueBag context)
